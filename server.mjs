@@ -31,6 +31,9 @@ function sendJson(res, status, payload) {
 }
 
 async function readBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return req.body;
+  }
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const raw = Buffer.concat(chunks).toString('utf8');
@@ -240,7 +243,7 @@ function mapTransaction(r) {
   };
 }
 
-export const server = http.createServer(async (req, res) => {
+export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     sendJson(res, 204, {});
     return;
@@ -734,7 +737,9 @@ export const server = http.createServer(async (req, res) => {
     const status = err && typeof err === 'object' && 'status' in err ? Number(err.status) : 500;
     sendJson(res, status, { error: err instanceof Error ? err.message : 'Internal Server Error' });
   }
-});
+}
+
+export const server = http.createServer(handler);
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
   server.listen(PORT, () => {
