@@ -10,6 +10,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = ''
 AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -34,20 +35,20 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TRIGGER trg_user_profiles_updated_at
+CREATE OR REPLACE TRIGGER trg_user_profiles_updated_at
   BEFORE UPDATE ON public.user_profiles
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "user_profiles_select_own" ON public.user_profiles
-  FOR SELECT USING (auth.uid() = id);
+  FOR SELECT TO authenticated USING ((SELECT auth.uid()) = id);
 CREATE POLICY "user_profiles_insert_own" ON public.user_profiles
-  FOR INSERT WITH CHECK (auth.uid() = id);
+  FOR INSERT TO authenticated WITH CHECK ((SELECT auth.uid()) = id);
 CREATE POLICY "user_profiles_update_own" ON public.user_profiles
-  FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+  FOR UPDATE TO authenticated USING ((SELECT auth.uid()) = id) WITH CHECK ((SELECT auth.uid()) = id);
 CREATE POLICY "user_profiles_delete_own" ON public.user_profiles
-  FOR DELETE USING (auth.uid() = id);
+  FOR DELETE TO authenticated USING ((SELECT auth.uid()) = id);
 
 -- ============================================================================
 -- 2. Trading Accounts
@@ -66,16 +67,16 @@ CREATE TABLE IF NOT EXISTS public.trading_accounts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_trading_accounts_user_id ON public.trading_accounts(user_id);
+CREATE INDEX IF NOT EXISTS idx_trading_accounts_user_id ON public.trading_accounts(user_id);
 
-CREATE TRIGGER trg_trading_accounts_updated_at
+CREATE OR REPLACE TRIGGER trg_trading_accounts_updated_at
   BEFORE UPDATE ON public.trading_accounts
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.trading_accounts ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "trading_accounts_all_own" ON public.trading_accounts
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 3. Instruments / Trading Symbols
@@ -97,16 +98,16 @@ CREATE TABLE IF NOT EXISTS public.instruments (
   UNIQUE (user_id, symbol)
 );
 
-CREATE INDEX idx_instruments_user_id ON public.instruments(user_id);
+CREATE INDEX IF NOT EXISTS idx_instruments_user_id ON public.instruments(user_id);
 
-CREATE TRIGGER trg_instruments_updated_at
+CREATE OR REPLACE TRIGGER trg_instruments_updated_at
   BEFORE UPDATE ON public.instruments
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.instruments ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "instruments_all_own" ON public.instruments
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 4. Trading Strategies
@@ -124,16 +125,16 @@ CREATE TABLE IF NOT EXISTS public.trading_strategies (
   UNIQUE (user_id, name)
 );
 
-CREATE INDEX idx_trading_strategies_user_id ON public.trading_strategies(user_id);
+CREATE INDEX IF NOT EXISTS idx_trading_strategies_user_id ON public.trading_strategies(user_id);
 
-CREATE TRIGGER trg_trading_strategies_updated_at
+CREATE OR REPLACE TRIGGER trg_trading_strategies_updated_at
   BEFORE UPDATE ON public.trading_strategies
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.trading_strategies ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "trading_strategies_all_own" ON public.trading_strategies
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 5. CSV Import History
@@ -153,13 +154,14 @@ CREATE TABLE IF NOT EXISTS public.csv_import_history (
   error_report JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 
-CREATE INDEX idx_csv_import_history_user_id ON public.csv_import_history(user_id);
-CREATE INDEX idx_csv_import_history_imported_at ON public.csv_import_history(imported_at DESC);
+CREATE INDEX IF NOT EXISTS idx_csv_import_history_user_id ON public.csv_import_history(user_id);
+CREATE INDEX IF NOT EXISTS idx_csv_import_history_account_id ON public.csv_import_history(account_id);
+CREATE INDEX IF NOT EXISTS idx_csv_import_history_imported_at ON public.csv_import_history(imported_at DESC);
 
 ALTER TABLE public.csv_import_history ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "csv_import_history_all_own" ON public.csv_import_history
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 6. Trades (All 20 core fields + broker/cost/dedup metadata)
@@ -208,23 +210,26 @@ CREATE TABLE IF NOT EXISTS public.trades (
   UNIQUE (user_id, trade_id)
 );
 
-CREATE INDEX idx_trades_user_id ON public.trades(user_id);
-CREATE INDEX idx_trades_account_id ON public.trades(account_id);
-CREATE INDEX idx_trades_trade_date ON public.trades(trade_date DESC);
-CREATE INDEX idx_trades_exit_time ON public.trades(exit_time DESC);
-CREATE INDEX idx_trades_symbol ON public.trades(symbol);
-CREATE INDEX idx_trades_setup_name ON public.trades(setup_name);
-CREATE INDEX idx_trades_dedup_hash ON public.trades(user_id, dedup_hash);
-CREATE INDEX idx_trades_broker_trade_id ON public.trades(user_id, broker_trade_id);
+CREATE INDEX IF NOT EXISTS idx_trades_user_id ON public.trades(user_id);
+CREATE INDEX IF NOT EXISTS idx_trades_account_id ON public.trades(account_id);
+CREATE INDEX IF NOT EXISTS idx_trades_import_id ON public.trades(import_id);
+CREATE INDEX IF NOT EXISTS idx_trades_instrument_id ON public.trades(instrument_id);
+CREATE INDEX IF NOT EXISTS idx_trades_strategy_id ON public.trades(strategy_id);
+CREATE INDEX IF NOT EXISTS idx_trades_trade_date ON public.trades(trade_date DESC);
+CREATE INDEX IF NOT EXISTS idx_trades_exit_time ON public.trades(exit_time DESC);
+CREATE INDEX IF NOT EXISTS idx_trades_symbol ON public.trades(symbol);
+CREATE INDEX IF NOT EXISTS idx_trades_setup_name ON public.trades(setup_name);
+CREATE INDEX IF NOT EXISTS idx_trades_dedup_hash ON public.trades(user_id, dedup_hash);
+CREATE INDEX IF NOT EXISTS idx_trades_broker_trade_id ON public.trades(user_id, broker_trade_id);
 
-CREATE TRIGGER trg_trades_updated_at
+CREATE OR REPLACE TRIGGER trg_trades_updated_at
   BEFORE UPDATE ON public.trades
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.trades ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "trades_all_own" ON public.trades
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 7. Trade Screenshots (Multiple Before/After screenshots per trade)
@@ -241,13 +246,13 @@ CREATE TABLE IF NOT EXISTS public.trade_screenshots (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_trade_screenshots_trade_id ON public.trade_screenshots(trade_id);
-CREATE INDEX idx_trade_screenshots_user_id ON public.trade_screenshots(user_id);
+CREATE INDEX IF NOT EXISTS idx_trade_screenshots_trade_id ON public.trade_screenshots(trade_id);
+CREATE INDEX IF NOT EXISTS idx_trade_screenshots_user_id ON public.trade_screenshots(user_id);
 
 ALTER TABLE public.trade_screenshots ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "trade_screenshots_all_own" ON public.trade_screenshots
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- 8. Account Transactions (Deposits & Withdrawals)
@@ -267,18 +272,18 @@ CREATE TABLE IF NOT EXISTS public.account_transactions (
   UNIQUE (user_id, transaction_id)
 );
 
-CREATE INDEX idx_account_transactions_user_id ON public.account_transactions(user_id);
-CREATE INDEX idx_account_transactions_account_id ON public.account_transactions(account_id);
-CREATE INDEX idx_account_transactions_date ON public.account_transactions(transaction_date DESC);
+CREATE INDEX IF NOT EXISTS idx_account_transactions_user_id ON public.account_transactions(user_id);
+CREATE INDEX IF NOT EXISTS idx_account_transactions_account_id ON public.account_transactions(account_id);
+CREATE INDEX IF NOT EXISTS idx_account_transactions_date ON public.account_transactions(transaction_date DESC);
 
-CREATE TRIGGER trg_account_transactions_updated_at
+CREATE OR REPLACE TRIGGER trg_account_transactions_updated_at
   BEFORE UPDATE ON public.account_transactions
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE public.account_transactions ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "account_transactions_all_own" ON public.account_transactions
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+  FOR ALL TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
 
 -- ============================================================================
 -- Onboarding Trigger: Seed default profile, account, instruments & strategies
@@ -287,7 +292,7 @@ CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 BEGIN
   INSERT INTO public.user_profiles (id, email, display_name)
@@ -319,8 +324,11 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM anon;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM authenticated;
+
+CREATE OR REPLACE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
@@ -331,12 +339,17 @@ CREATE OR REPLACE FUNCTION public.delete_own_account()
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
+DECLARE
+  v_uid UUID := auth.uid();
 BEGIN
-  IF auth.uid() IS NULL THEN
+  IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
   END IF;
-  DELETE FROM auth.users WHERE id = auth.uid();
+  DELETE FROM auth.users WHERE id = v_uid;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.delete_own_account() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_own_account() TO authenticated;
